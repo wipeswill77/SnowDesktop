@@ -103,7 +103,7 @@ struct DockSettings : DockLayoutSettings
     bool showRunningApps = true;
     bool showWindowPreviews = true;
     bool minimizeWindowsIntoApplicationIcon = true;
-    bool singleClickLaunchItems = false;
+    bool singleClickLaunchItems = true;
     bool freeItemOrder = false;
     bool startMenuKeepTaskbarHidden = false;
     bool startMenuKeepTaskbarHiddenOnWinKey = false;

@@ -1110,11 +1110,6 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
         return true;
     }
 
-    // A release within click slop can be outside the pressed icon.
-    if ((!runningAppKey.empty() || (appItemIndex < items_.size() && !folderEntry)) &&
-        TryOpenDockWindowPicker(mouseDownPoint_))
-        return true;
-
     if (dockSettings_.singleClickLaunchItems &&
         appItemIndex < items_.size() && !folderEntry &&
         pressedWindowAction == snowdesktop::dock_window_rules::DockClickAction::Launch)
@@ -1140,7 +1135,7 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
         {
             if (dockSettings_.runningAreaCurrentMonitorOnly)
             {
-                if (const HWND window = dock->RunningWindowForMonitor(*running))
+                if (const HWND window = dock->RunningWindowForClick(*running, pressedTargetWindow))
                     ActivateOrToggleDockWindow(window,
                         pressedTargetWindow == window ? std::optional{pressedWindowAction} : std::nullopt,
                         window, pressedAnchorScreen);

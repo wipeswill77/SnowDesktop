@@ -29,6 +29,37 @@ public:
 
     void Forget(HWND window) { windows_.erase(window); }
 
+    // Activation changes the app icon's target, never the order of cards or titles.
+    void RecordForeground(HWND window)
+    {
+        Observe(window);
+        if (const auto it = windows_.find(window); it != windows_.end())
+            it->second.activation = ++lastActivation_;
+    }
+
+    template <typename Eligible>
+    HWND MostRecent(const std::vector<HWND>& windows, HWND fallback, Eligible eligible) const
+    {
+        HWND best = nullptr;
+        std::uint64_t latest = 0;
+        for (HWND window : windows)
+        {
+            const auto it = windows_.find(window);
+            if (it == windows_.end()) continue;
+            DWORD process = 0;
+            const DWORD thread = GetWindowThreadProcessId(window, &process);
+            const auto& entry = it->second;
+            if (!thread || thread != entry.thread || process != entry.process ||
+                (!IsWindowVisible(window) && !IsIconic(window)) || !eligible(window)) continue;
+            if (!best || entry.activation > latest || (entry.activation == latest && window == fallback))
+            {
+                latest = entry.activation;
+                best = window;
+            }
+        }
+        return best;
+    }
+
     void Prune()
     {
         std::erase_if(windows_, [](const auto& entry) {
@@ -62,6 +93,7 @@ private:
         DWORD process = 0;
         DWORD thread = 0;
         std::uint64_t order = 0;
+        std::uint64_t activation = 0;
     };
 
     std::uint64_t Order(HWND window) const
@@ -72,6 +104,7 @@ private:
 
     std::unordered_map<HWND, Entry> windows_;
     std::uint64_t nextOrder_ = 0;
+    std::uint64_t lastActivation_ = 0;
 };
 
 // Discovery and forwarded WinEvents run on the host UI thread. Share its

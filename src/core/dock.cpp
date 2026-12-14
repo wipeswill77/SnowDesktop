@@ -16,6 +16,7 @@
 #include "dock/dock_magnification.h"
 #include "dock/dock_separator.h"
 #include "dock/dock_settings.h"
+#include "dock/dock_window_order.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_thumbnail.h"
 #include "dock/merged_dock_presentation.h"
@@ -772,6 +773,27 @@ HWND DockContainer::RunningWindowForMonitor(const DockRunningAppInfo& running) c
     if (matches(running.window)) return running.window;
     const auto local = std::ranges::find_if(running.trackedWindows, matches);
     return local == running.trackedWindows.end() ? nullptr : *local;
+}
+
+HWND DockContainer::RunningWindowForClick(const DockRunningAppInfo& running, HWND pressedWindow) const
+{
+    if (!app_ || running.minimizedThumbnail || running.trackedWindows.size() < 2)
+        return RunningWindowForMonitor(running);
+
+    const bool localOnly = app_->dockSettings_.runningAreaCurrentMonitorOnly;
+    const HMONITOR monitor = localOnly ? GetMonitor() : nullptr;
+    const auto matches = [&](HWND window) {
+        return !localOnly || app_->DockRunningAreaMonitor(
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)) == monitor;
+    };
+    if (pressedWindow && IsWindow(pressedWindow) && matches(pressedWindow) &&
+        std::ranges::find(running.trackedWindows, pressedWindow) != running.trackedWindows.end())
+        return pressedWindow;
+
+    if (const HWND recent = snowdesktop::dock_window_order::Current().MostRecent(
+            running.trackedWindows, running.window, matches))
+        return recent;
+    return RunningWindowForMonitor(running);
 }
 
 DockContainer::WindowTitleGroup DockContainer::ResolveTitleGroup(const std::wstring& key,

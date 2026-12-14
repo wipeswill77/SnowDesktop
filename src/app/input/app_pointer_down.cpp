@@ -2,6 +2,7 @@
 #include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "dock/dock_window_order.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_transition.h"
 #include "layout/collection_popup_layout.h"
@@ -862,7 +863,17 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         {
             namespace windowRules = snowdesktop::dock_window_rules;
             using windowRules::DockClickAction;
-            const auto rememberWindowAction = [&](DockClickAction idleAction) {
+            const auto rememberWindowAction = [&](DockClickAction idleAction, bool openGroup = false) {
+                if (openGroup)
+                {
+                    // Group clicks bring the selected window forward, even during minimization.
+                    const bool minimizing = dockWindowTransition_ &&
+                        dockWindowTransition_->IsActiveFor(dockPressedTargetWindow_) &&
+                        dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Minimize;
+                    dockPressedWindowAction_ = minimizing || IsIconic(dockPressedTargetWindow_)
+                        ? DockClickAction::Restore : DockClickAction::Activate;
+                    return;
+                }
                 // The real window can still report the state it had before
                 // its current transition. Lock the opposite intent at press.
                 if (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(dockPressedTargetWindow_))
@@ -872,6 +883,31 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                         dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Restore);
                 }
                 else dockPressedWindowAction_ = idleAction;
+            };
+            const auto rememberItemAction = [&](size_t itemIndex) {
+                if (itemIndex >= items_.size()) return;
+                const auto running = dockRunningWindows_.find(DockItemWindowKey(items_[itemIndex]));
+                if (running != dockRunningWindows_.end())
+                {
+                    const auto& info = running->second;
+                    if (info.trackedWindows.size() > 1 ||
+                        (info.trackedWindows.size() == 1 && info.trackedWindows.front() != info.window))
+                    {
+                        dockPressedTargetWindow_ = snowdesktop::dock_window_order::Current().MostRecent(
+                            info.trackedWindows, info.window, [](HWND) { return true; });
+                        if (dockPressedTargetWindow_)
+                        {
+                            rememberWindowAction(DockClickAction::Activate, true);
+                            return;
+                        }
+                    }
+                    if (IsWindow(info.window)) dockPressedTargetWindow_ = info.window;
+                }
+                const auto state = GetDockWindowVisualState(itemIndex);
+                rememberWindowAction(windowRules::ResolveDockClickAction(
+                    state != DockWindowVisualState::Closed,
+                    state == DockWindowVisualState::Minimized,
+                    state == DockWindowVisualState::Foreground));
             };
             if (const HWND title = dock->WindowTitleAtPoint(pt))
             {
@@ -937,22 +973,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     dockEntries_[dockPressedEntry_].type ==
                         DockEntryType::DesktopItem)
                 {
-                    const size_t itemIndex = FindItemIndexByKey(
-                        dockEntries_[dockPressedEntry_].reference);
-                    if (itemIndex < items_.size())
-                    {
-                        const DockWindowVisualState state = GetDockWindowVisualState(itemIndex);
-                        const auto running = dockRunningWindows_.find(
-                            DockItemWindowKey(items_[itemIndex]));
-                        if (running != dockRunningWindows_.end() &&
-                            IsWindow(running->second.window))
-                            dockPressedTargetWindow_ =
-                                running->second.window;
-                        rememberWindowAction(windowRules::ResolveDockClickAction(
-                            state != DockWindowVisualState::Closed,
-                            state == DockWindowVisualState::Minimized,
-                            state == DockWindowVisualState::Foreground));
-                    }
+                    rememberItemAction(FindItemIndexByKey(dockEntries_[dockPressedEntry_].reference));
                 }
                 mouseDownHit_ = dockItem;
                 dockPressedVisualBounds_ = dock->GetElementVisualRect(dockItem->GetBounds(), pt);
@@ -980,7 +1001,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     });
                 if (running != dockUnpinnedRunningApps_.end())
                 {
-                    const HWND target = dock->RunningWindowForMonitor(*running);
+                    const HWND target = dock->RunningWindowForClick(*running);
                     const bool hasLiveWindow =
                         IsWindow(target) != FALSE;
                     const bool minimized =
@@ -991,9 +1012,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                         dockPressedTargetWindow_ = target;
                     const bool foreground = dockSettings_.runningAreaCurrentMonitorOnly
                         ? target && target == ResolveDockSemanticForegroundWindow() : running->foreground;
+                    const bool openGroup = hasLiveWindow && !running->minimizedThumbnail &&
+                        running->trackedWindows.size() > 1;
                     rememberWindowAction(running->minimizedThumbnail
                         ? (minimized ? DockClickAction::Restore : DockClickAction::Activate)
-                        : windowRules::ResolveDockClickAction(true, minimized, foreground));
+                        : windowRules::ResolveDockClickAction(true, minimized, foreground), openGroup);
                 }
                 mouseDownHit_ = runningItem;
                 const RECT base = runningItem->GetBounds();
@@ -1011,21 +1034,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 if (ctrl || !dockSettings_.singleClickLaunchItems)
                     frequentItem->SetSelected(true);
                 dockPressedFrequentItem_ = frequentItem->GetItemIndex();
-                if (dockPressedFrequentItem_ < items_.size())
-                {
-                    const DockWindowVisualState state = GetDockWindowVisualState(dockPressedFrequentItem_);
-                    const auto running = dockRunningWindows_.find(
-                        DockItemWindowKey(
-                            items_[dockPressedFrequentItem_]));
-                    if (running != dockRunningWindows_.end() &&
-                        IsWindow(running->second.window))
-                        dockPressedTargetWindow_ =
-                            running->second.window;
-                    rememberWindowAction(windowRules::ResolveDockClickAction(
-                        state != DockWindowVisualState::Closed,
-                        state == DockWindowVisualState::Minimized,
-                        state == DockWindowVisualState::Foreground));
-                }
+                rememberItemAction(dockPressedFrequentItem_);
                 mouseDownHit_ = frequentItem;
                 dockPressedVisualBounds_ = dock->GetElementVisualRect(frequentItem->GetBounds(), pt);
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);

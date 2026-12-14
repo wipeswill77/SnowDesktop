@@ -659,6 +659,8 @@ void DesktopApp::HandleDockWindowListChanged(HWND window, DWORD event)
         dockTaskbarMembership_.Retain([window](HWND candidate) { return candidate != window; });
         previewOrder.Forget(window);
     }
+    else if (event == EVENT_SYSTEM_FOREGROUND)
+        previewOrder.RecordForeground(window);
     else
         previewOrder.Observe(window);
     const bool previewContainsWindow = dockWindowPreview_ && dockWindowPreview_->IsShowingWindow(window);
@@ -851,7 +853,11 @@ void DesktopApp::RefreshDockRunningWindows(
                 desktopDocks.emplace_back(dock, visualBounds(*dock));
         }
     const DWORD observedWindowStateTick = dockWindowListChangedTick_.load();
-    snowdesktop::dock_window_order::Current().Prune();
+    auto& windowOrder = snowdesktop::dock_window_order::Current();
+    windowOrder.Prune();
+    // The first enumeration can precede any foreground notification.
+    if (const HWND foreground = GetForegroundWindow())
+        windowOrder.RecordForeground(foreground);
     dockWindowAppIds_.Retain([](HWND window) { return IsWindow(window) != FALSE; });
     dockTaskbarMembership_.Retain([](HWND window) { return IsWindow(window) != FALSE; });
     struct DockWindowTarget

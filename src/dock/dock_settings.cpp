@@ -1602,8 +1602,12 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
     ReadBoolField(text, "showRunningApps", settings.showRunningApps);
     ReadBoolField(text, "showWindowPreviews", settings.showWindowPreviews);
     ReadBoolField(text, "minimizeWindowsIntoApplicationIcon", settings.minimizeWindowsIntoApplicationIcon);
-    ReadBoolField(text, "singleClickLaunchItems",
-        settings.singleClickLaunchItems);
+    // Older files always serialized the former double-click default. Migrate
+    // once, then honor an explicit switch back to double-click on later loads.
+    bool usesSingleClickDefault = false;
+    settings.singleClickLaunchItems = DockSettings{}.singleClickLaunchItems;
+    if (ReadBoolField(text, "singleClickLaunchDefault", usesSingleClickDefault) && usesSingleClickDefault)
+        ReadBoolField(text, "singleClickLaunchItems", settings.singleClickLaunchItems);
     ReadBoolField(text, "freeItemOrder", settings.freeItemOrder);
     readBaseBool("showFrequentItems", settings.showFrequentItems);
     readBaseBool("keepWhenDesktopHidden",
@@ -1848,6 +1852,7 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
     file << "  \"showRunningApps\": true,\n";
     file << "  \"showWindowPreviews\": " << (settings.showWindowPreviews ? "true" : "false") << ",\n";
     file << "  \"minimizeWindowsIntoApplicationIcon\": " << (settings.minimizeWindowsIntoApplicationIcon ? "true" : "false") << ",\n";
+    file << "  \"singleClickLaunchDefault\": true,\n";
     file << "  \"singleClickLaunchItems\": "
          << (settings.singleClickLaunchItems ? "true" : "false") << ",\n";
     file << "  \"freeItemOrder\": " << (settings.freeItemOrder ? "true" : "false") << ",\n";

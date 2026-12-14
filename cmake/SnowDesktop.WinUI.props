@@ -48,6 +48,16 @@
     </Link>
   </ItemDefinitionGroup>
 
+  <!-- C++/WinRT passes -pch verbatim. Quote the exact CMake /Yu path for
+       module.g.cpp when the checkout directory contains spaces. -->
+  <Target Name="SnowDesktopQuoteComponentPch" BeforeTargets="CppWinRTMakeComponentProjection"
+          Condition="'$(CppWinRTPrecompiledHeader)' == ''">
+    <PropertyGroup>
+      <_SnowDesktopComponentPch>@(ClCompile->Metadata('PrecompiledHeaderFile')->Distinct())</_SnowDesktopComponentPch>
+      <CppWinRTPrecompiledHeader Condition="$(_SnowDesktopComponentPch.Contains(' '))">&quot;$(_SnowDesktopComponentPch)&quot;</CppWinRTPrecompiledHeader>
+    </PropertyGroup>
+  </Target>
+
   <!-- C++/WinRT emits activation factories used by the compiled App.xaml.
        The official Win32 Island sample includes this generated translation
        unit explicitly; keeping it here avoids baking an MSBuild path into

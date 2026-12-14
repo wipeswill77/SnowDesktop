@@ -218,6 +218,7 @@ public:
     DockPosition Position() const;
     bool ShowsRunningArea() const;
     HWND RunningWindowForMonitor(const DockRunningAppInfo& running) const;
+    HWND RunningWindowForClick(const DockRunningAppInfo& running, HWND pressedWindow = nullptr) const;
     float RunningItemPresence(const DockRunningAppInfo& running) const;
     void AnimateRunningMonitorChange(const DockRunningAppInfo& previous,
         const DockRunningAppInfo& current, double nowMilliseconds);
